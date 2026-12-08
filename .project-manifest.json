@@ -1,0 +1,291 @@
+{
+  "name": "Block Harbor",
+  "project_shape": "library",
+  "modules": [
+    {
+      "id": "api",
+      "responsibility": "导出库的公共接口",
+      "paths": [
+        "blockharbor/__init__.py"
+      ]
+    },
+    {
+      "id": "assembly",
+      "responsibility": "规范密集矩阵并分块裁剪",
+      "paths": [
+        "blockharbor/dense.py",
+        "blockharbor/partition.py",
+        "blockharbor/prune.py",
+        "blockharbor/compress.py"
+      ]
+    },
+    {
+      "id": "layout_model",
+      "responsibility": "定义块几何、索引与矩阵表示",
+      "paths": [
+        "blockharbor/geometry.py",
+        "blockharbor/tile.py",
+        "blockharbor/indexing.py",
+        "blockharbor/sparse.py"
+      ]
+    },
+    {
+      "id": "product",
+      "responsibility": "检查输入并完成稀疏乘法",
+      "paths": [
+        "blockharbor/input_vector.py",
+        "blockharbor/block_rows.py",
+        "blockharbor/kernel.py",
+        "blockharbor/matvec.py",
+        "blockharbor/batch.py"
+      ]
+    },
+    {
+      "id": "transpose",
+      "responsibility": "转置块坐标与内部元素",
+      "paths": [
+        "blockharbor/transpose_index.py"
+      ]
+    },
+    {
+      "id": "inference",
+      "responsibility": "应用仿射、激活和层形状规则",
+      "paths": [
+        "blockharbor/affine.py",
+        "blockharbor/bias.py",
+        "blockharbor/activation.py",
+        "blockharbor/network.py"
+      ]
+    },
+    {
+      "id": "selection",
+      "responsibility": "测试候选布局与错误边界",
+      "paths": [
+        "blockharbor/reference.py",
+        "blockharbor/error.py",
+        "blockharbor/candidate.py",
+        "blockharbor/constraints.py",
+        "blockharbor/layout.py",
+        "blockharbor/simulate.py"
+      ]
+    },
+    {
+      "id": "reporting",
+      "responsibility": "解释访问量、权重预算和稠密对照",
+      "paths": [
+        "blockharbor/size.py",
+        "blockharbor/effort.py",
+        "blockharbor/report.py",
+        "blockharbor/expand.py"
+      ]
+    },
+    {
+      "id": "serialization",
+      "responsibility": "编码和校验权重格式",
+      "paths": [
+        "blockharbor/wire_format.py",
+        "blockharbor/artifact_reader.py",
+        "blockharbor/artifact.py"
+      ]
+    }
+  ],
+  "workflows": [
+    {
+      "id": "compress",
+      "name": "块压缩",
+      "entry": "compress + expand",
+      "module_ids": [
+        "assembly",
+        "layout_model",
+        "reporting"
+      ],
+      "steps": [
+        "扫描块、移除全零块并展开",
+        "展开等于原始矩阵且块数量正确"
+      ],
+      "success": "展开等于原始矩阵且块数量正确",
+      "failure": "非矩形记录拒绝",
+      "tension": "块内零系数与完全零块的存储决策不同",
+      "verification": "python3 -B -m examples compress"
+    },
+    {
+      "id": "tails",
+      "name": "边缘块",
+      "entry": "compress + multiply",
+      "module_ids": [
+        "assembly",
+        "layout_model",
+        "product"
+      ],
+      "steps": [
+        "对非整块矩阵执行压缩后计算",
+        "边角不补入额外列"
+      ],
+      "success": "边角不补入额外列",
+      "failure": "边缘值数错误拒绝",
+      "tension": "实际边缘形状必须约束布局和内核索引",
+      "verification": "python3 -B -m examples tails"
+    },
+    {
+      "id": "matvec",
+      "name": "稀疏矩阵向量乘",
+      "entry": "multiply",
+      "module_ids": [
+        "assembly",
+        "layout_model",
+        "product",
+        "selection"
+      ],
+      "steps": [
+        "计算输出并对照密集结果",
+        "只累加真实权重项"
+      ],
+      "success": "只累加真实权重项",
+      "failure": "输入长度不符拒绝",
+      "tension": "不存在的块和已存的低幅项不能混为一谈",
+      "verification": "python3 -B -m examples matvec"
+    },
+    {
+      "id": "batch",
+      "name": "批量乘法",
+      "entry": "multiply_batch",
+      "module_ids": [
+        "assembly",
+        "layout_model",
+        "product"
+      ],
+      "steps": [
+        "对同权重执行多个输入向量",
+        "保持原输入顺序且空批可运行"
+      ],
+      "success": "保持原输入顺序且空批可运行",
+      "failure": "任何一行维数不符整体失败",
+      "tension": "不同批输入不能更新共享权重",
+      "verification": "python3 -B -m examples batch"
+    },
+    {
+      "id": "transpose",
+      "name": "转置乘法",
+      "entry": "transpose_multiply",
+      "module_ids": [
+        "layout_model",
+        "transpose",
+        "product",
+        "reporting"
+      ],
+      "steps": [
+        "转置非对称边缘块并对照密集矩阵",
+        "双重转置恢复原布局"
+      ],
+      "success": "双重转置恢复原布局",
+      "failure": "向量形状不适用时拒绝",
+      "tension": "调换块内排列与外部索引必须同步",
+      "verification": "python3 -B -m examples transpose"
+    },
+    {
+      "id": "bias",
+      "name": "仿射偏置",
+      "entry": "Affine.run",
+      "module_ids": [
+        "assembly",
+        "product",
+        "inference"
+      ],
+      "steps": [
+        "逐行计算并加输出偏置",
+        "零向量准确体现偏置"
+      ],
+      "success": "零向量准确体现偏置",
+      "failure": "偏置维度不符拒绝",
+      "tension": "块稀疏描述不能省略全零输出行的偏置",
+      "verification": "python3 -B -m examples bias"
+    },
+    {
+      "id": "planning",
+      "name": "布局选择",
+      "entry": "choose_layout",
+      "module_ids": [
+        "assembly",
+        "selection",
+        "product",
+        "reporting"
+      ],
+      "steps": [
+        "评估一组候选的误差、访问量和字节数",
+        "业务约束改变胜出布局"
+      ],
+      "success": "业务约束改变胜出布局",
+      "failure": "无校准输入拒绝",
+      "tension": "低计算量可能损失校准精度",
+      "verification": "python3 -B -m examples planning"
+    },
+    {
+      "id": "reject",
+      "name": "预算不足",
+      "entry": "choose_layout",
+      "module_ids": [
+        "selection",
+        "product",
+        "reporting"
+      ],
+      "steps": [
+        "候选运行后按预算审核",
+        "失败仍公开每个候选成本"
+      ],
+      "success": "失败仍公开每个候选成本",
+      "failure": "负上限拒绝",
+      "tension": "存在最快候选不代表存在可行布局",
+      "verification": "python3 -B -m examples reject"
+    },
+    {
+      "id": "artifact",
+      "name": "权重序列化",
+      "entry": "export + restore",
+      "module_ids": [
+        "assembly",
+        "layout_model",
+        "serialization",
+        "reporting"
+      ],
+      "steps": [
+        "按块行存储系数并解析",
+        "工件保持逻辑尺寸与矩阵"
+      ],
+      "success": "工件保持逻辑尺寸与矩阵",
+      "failure": "截断、尾增数据和魔数错误分别拒绝",
+      "tension": "错误索引会改变计算结果，即使数值本身正确",
+      "verification": "python3 -B -m examples artifact"
+    },
+    {
+      "id": "network",
+      "name": "多层推理",
+      "entry": "Network.run",
+      "module_ids": [
+        "inference",
+        "serialization",
+        "product",
+        "layout_model"
+      ],
+      "steps": [
+        "加载权重并在两层之间执行激活",
+        "返回完整批张量"
+      ],
+      "success": "返回完整批张量",
+      "failure": "层间形状不合时拒绝",
+      "tension": "裁剪与激活共同决定下游信号",
+      "verification": "python3 -B -m examples network"
+    }
+  ],
+  "complexity": {
+    "mechanisms": [
+      "规范密集矩阵并分块裁剪",
+      "定义块几何、索引与矩阵表示",
+      "检查输入并完成稀疏乘法",
+      "转置块坐标与内部元素",
+      "应用仿射、激活和层形状规则",
+      "测试候选布局与错误边界",
+      "解释访问量、权重预算和稠密对照",
+      "编码和校验权重格式"
+    ]
+  }
+}
