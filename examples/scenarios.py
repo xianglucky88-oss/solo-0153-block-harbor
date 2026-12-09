@@ -1,6 +1,10 @@
-from blockharbor import Affine, Geometry, Network, choose_layout, compress as sparse, export, multiply, restore, transpose_multiply
+import json
+
+from blockharbor import Affine, Geometry, Network, ShardPlan, choose_layout, compress as sparse, export, export_shards, merge_shards, multiply, plan_deployment, restore, restore_shards, split_shards, transpose_multiply, uniform_plans
 from blockharbor.batch import multiply_batch
 from blockharbor.constraints import Limits
+from blockharbor.deployment import encode_manifest
+from blockharbor.distributed import distributed_batch, distributed_multiply, distributed_transpose_multiply
 from blockharbor.expand import expand
 from blockharbor.reference import dense_result
 from blockharbor.report import describe
@@ -95,3 +99,55 @@ def network():
     result = combined.run([(1,0,0,0,1),(0,0,0,0,0)])
     assert result == ((4,2.2),(1,2))
     return result
+
+
+def deploy_plan():
+    weights = sparse(matrix(),Geometry(2,2))
+    block_rows = len(weights.stripes)
+    layouts = [uniform_plans(nodes,block_rows) for nodes in (1,2)]
+    single_bytes = sum(shard.bytes for shard in split_shards(weights,layouts[0]))
+    selected,report = plan_deployment(weights,layouts,single_bytes)
+    assert selected is not None and selected.exact and len(selected.plans) == 1
+    assert all(item['exact'] and item['total_slots'] for item in report)
+    rejected,failed = plan_deployment(weights,layouts,1)
+    assert rejected is None and all(item['failures'] for item in failed)
+    fine = sparse(matrix(),Geometry(1,1))
+    fine_rows = len(fine.stripes)
+    gap = (ShardPlan('a',0,1),ShardPlan('b',2,fine_rows))
+    invalid,invalid_report = plan_deployment(fine,[gap],10**9)
+    assert invalid is None and invalid_report[0]['failures']
+    return {'selected_shards': len(selected.plans),'report': report,'rejected': failed,
+            'invalid_layout': invalid_report[0]['failures']}
+
+
+def deploy_artifacts():
+    weights = sparse(matrix(),Geometry(2,3))
+    plans = uniform_plans(2,len(weights.stripes))
+    shards = split_shards(weights,plans)
+    blobs = export_shards(shards)
+    selected,_ = plan_deployment(weights,[plans],10**9)
+    manifest = json.loads(encode_manifest(selected))
+    reloaded = restore_shards(blobs,[ShardPlan(entry['name'],*entry['block_row_range'])
+                                     for entry in manifest['shards']])
+    assert merge_shards(reloaded) == weights
+    assert all(restore(blob).geometry == weights.geometry for blob in blobs)
+    return {'shards': len(blobs),'artifact_bytes': [len(blob) for blob in blobs],
+            'manifest_slots': manifest['total_slots'],
+            'retained_slots': [entry['retained_slots'] for entry in manifest['shards']]}
+
+
+def distributed():
+    weights = sparse(matrix(),Geometry(2,3))
+    shards = split_shards(weights,uniform_plans(2,len(weights.stripes)))
+    x = (2,3,0,7,4)
+    forward = distributed_multiply(shards,x)
+    batch = distributed_batch(shards,[x,(0,0,0,0,0)])
+    transposed_result = distributed_transpose_multiply(shards,(2,0,4))
+    assert forward == multiply(weights,x)
+    assert batch == (multiply(weights,x),multiply(weights,(0,0,0,0,0)))
+    assert transposed_result == transpose_multiply(weights,(2,0,4))
+    shuffled = list(reversed(shards))
+    assert distributed_multiply(shuffled,x) == forward
+    assert distributed_transpose_multiply(shuffled,(2,0,4)) == transposed_result
+    return {'forward': forward,'batch': batch,'transpose': transposed_result,
+            'order_independent': True}

@@ -87,6 +87,27 @@
         "blockharbor/artifact_reader.py",
         "blockharbor/artifact.py"
       ]
+    },
+    {
+      "id": "sharding",
+      "responsibility": "定义分片范围并校验块行划分",
+      "paths": [
+        "blockharbor/sharding.py"
+      ]
+    },
+    {
+      "id": "deployment",
+      "responsibility": "评估候选分片布局、生成部署报告并导出可独立重载的分片工件",
+      "paths": [
+        "blockharbor/deployment.py"
+      ]
+    },
+    {
+      "id": "distributed",
+      "responsibility": "跨分片完成单向量、批量与转置乘法并保持与整份权重一致",
+      "paths": [
+        "blockharbor/distributed.py"
+      ]
     }
   ],
   "workflows": [
@@ -274,6 +295,63 @@
       "failure": "层间形状不合时拒绝",
       "tension": "裁剪与激活共同决定下游信号",
       "verification": "python3 -B -m examples network"
+    },
+    {
+      "id": "deploy_plan",
+      "name": "分片布局规划",
+      "entry": "plan_deployment",
+      "module_ids": [
+        "sharding",
+        "deployment",
+        "reporting"
+      ],
+      "steps": [
+        "为每组候选布局切分块行并核对精确保留",
+        "报告各候选字节总数、有效系数槽位与失败原因",
+        "从符合额度且精确保留的候选中交付槽位最少者"
+      ],
+      "success": "胜出布局可精确保留原权重且槽位最少",
+      "failure": "候选均不可部署时逐一说明失败原因",
+      "tension": "分片越多索引字节越高但单节点接触范围越小",
+      "verification": "python3 -B -m examples deploy_plan"
+    },
+    {
+      "id": "deploy_artifacts",
+      "name": "分片工件交付",
+      "entry": "export_shards + restore_shards",
+      "module_ids": [
+        "sharding",
+        "deployment",
+        "serialization"
+      ],
+      "steps": [
+        "每个分片导出为定版本工件并附范围与槽位清单",
+        "工件独立重载后重新合并恢复整份权重"
+      ],
+      "success": "分片工件可独立重载且合并后与原权重一致",
+      "failure": "分片范围与工件数量不符时拒绝",
+      "tension": "分片保留完整逻辑尺寸但只持有自己的块行",
+      "verification": "python3 -B -m examples deploy_artifacts"
+    },
+    {
+      "id": "distributed",
+      "name": "分布式乘法",
+      "entry": "distributed_multiply + distributed_transpose_multiply",
+      "module_ids": [
+        "sharding",
+        "deployment",
+        "distributed",
+        "product",
+        "transpose"
+      ],
+      "steps": [
+        "各分片独立计算单向量、批量与转置部分结果",
+        "按输入组装出与整份权重位一致的输出，边角块不补列"
+      ],
+      "success": "分片布局或返回顺序变化仍与整份权重推理一致",
+      "failure": "输入维数不符或分片几何不一致时拒绝",
+      "tension": "转置必须汇总部分项做单次全局求和以避免嵌套舍入",
+      "verification": "python3 -B -m examples distributed"
     }
   ],
   "complexity": {
@@ -285,7 +363,9 @@
       "应用仿射、激活和层形状规则",
       "测试候选布局与错误边界",
       "解释访问量、权重预算和稠密对照",
-      "编码和校验权重格式"
+      "编码和校验权重格式",
+      "按块行划分可独立重载的权重分片并评估部署布局",
+      "跨分片组装与整份权重一致的单向量、批量和转置乘法"
     ]
   }
 }

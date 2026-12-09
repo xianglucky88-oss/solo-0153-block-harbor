@@ -13,6 +13,9 @@ WORKFLOWS = {
     "reject": scenarios.reject,
     "artifact": scenarios.artifact,
     "network": scenarios.network,
+    "deploy_plan": scenarios.deploy_plan,
+    "deploy_artifacts": scenarios.deploy_artifacts,
+    "distributed": scenarios.distributed,
 }
 
 

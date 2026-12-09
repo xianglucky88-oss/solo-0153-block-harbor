@@ -47,6 +47,18 @@
     {
       "workflow_id": "network",
       "command": "python3 -B -m examples network"
+    },
+    {
+      "workflow_id": "deploy_plan",
+      "command": "python3 -B -m examples deploy_plan"
+    },
+    {
+      "workflow_id": "deploy_artifacts",
+      "command": "python3 -B -m examples deploy_artifacts"
+    },
+    {
+      "workflow_id": "distributed",
+      "command": "python3 -B -m examples distributed"
     }
   ]
 }
