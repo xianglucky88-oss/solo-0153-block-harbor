@@ -87,6 +87,18 @@
         "blockharbor/artifact_reader.py",
         "blockharbor/artifact.py"
       ]
+    },
+    {
+      "id": "calibration",
+      "responsibility": "绑定权重 ReLU 重构模型的节点共同校准、推理入口跟随与交接续训",
+      "paths": [
+        "blockharbor/calibration.py",
+        "blockharbor/handoff.py",
+        "blockharbor/federated.py",
+        "blockharbor/training.py",
+        "blockharbor/reconstruction.py",
+        "blockharbor/checkpoint.py"
+      ]
     }
   ],
   "workflows": [
@@ -274,6 +286,30 @@
       "failure": "层间形状不合时拒绝",
       "tension": "裁剪与激活共同决定下游信号",
       "verification": "python3 -B -m examples network"
+    },
+    {
+      "id": "calibrate",
+      "name": "节点共同校准",
+      "entry": "ReconstructionModel.step + CalibrationCoordinator.update + export_handoff/restore_handoff",
+      "module_ids": [
+        "calibration",
+        "inference",
+        "product",
+        "serialization",
+        "layout_model"
+      ],
+      "steps": [
+        "编码 ReLU、解码复用同一份权重转置，固定两端偏置",
+        "仅更新已存储块内的有效槽位，缺失块保持零",
+        "各节点上送梯度和与样本数，协调方按总样本归一化后单步更新",
+        "任意样本划分在每步后与集中处理的系数和重构一致",
+        "现有 Network/Affine 批量入口使用最近一次校准结果",
+        "交接工件重载后可推理并从已完成进度续训，与连续校准一致"
+      ],
+      "success": "划分不变性、推理入口跟随最新结果、交接续训一致均通过断言",
+      "failure": "空批、形状/偏置不符、非法学习率、损坏交接工件分别拒绝",
+      "tension": "节点样本数可不同但聚合必须按样本数加权；浮点累加顺序需保持高精度",
+      "verification": "python3 -B -m examples calibrate"
     }
   ],
   "complexity": {

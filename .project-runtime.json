@@ -47,6 +47,10 @@
     {
       "workflow_id": "network",
       "command": "python3 -B -m examples network"
+    },
+    {
+      "workflow_id": "calibrate",
+      "command": "python3 -B -m examples calibrate"
     }
   ]
 }

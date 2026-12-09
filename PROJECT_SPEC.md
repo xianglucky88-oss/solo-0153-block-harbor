@@ -17,6 +17,7 @@
 | 测试候选布局与错误边界 | `reference`, `error`, `candidate`, `constraints`, `layout`, `simulate` |
 | 解释访问量、权重预算和稠密对照 | `size`, `effort`, `report`, `expand` |
 | 编码和校验权重格式 | `wire_format`, `artifact_reader`, `artifact` |
+| 绑定权重 ReLU 重构的节点共同校准与交接续训 | `calibration`, `handoff`, `federated`, `training`, `reconstruction`, `checkpoint` |
 
 ## 运行契约
 
@@ -59,6 +60,18 @@
 ### 多层推理
 
 从 `Network.run` 进入。返回完整批张量。层间形状不合时拒绝。裁剪与激活共同决定下游信号。
+
+### 节点共同校准
+
+从 `ReconstructionModel.step` / `CalibrationCoordinator.update` / `CalibrationSession.run` 进入。编码端 ReLU，重构端复用同一 `Sparse` 权重的转置，两端偏置固定。只有已存储块内的系数槽参与梯度与更新，缺失块位置恒为零。目标为全坐标、全样本平均 MSE，更新为固定学习率的全批量梯度下降。各节点只上送本地样本的梯度和与样本数，协调方按总样本数归一化后单步更新；同一批样本无论怎样划分、各节点计数是否相等，每步后的系数与重构都与集中处理一致（累加使用 `math.fsum`，差异仅浮点舍入）。空批、空总参与、形状或偏置维度不符、非法学习率拒绝。
+
+### 推理入口跟随校准
+
+校准更新后重建同布局 `Sparse`，并把被驱动的 `Affine.weights` 重新绑定到新编码权重与 `transposed` 解码权重；现有 `Network.run` / `Affine.run` / 批量入口因此使用最近一次完成的校准结果。外部传入的两层 `Network` 必须满足解码器形状与系数等于编码器权重的转置，否则拒绝。
+
+### 校准交接
+
+从 `export_handoff` + `restore_handoff`（或 `save_handoff` + `load_handoff`）进入。交接工件内嵌标准权重工件、两端固定偏置、学习率、损失类型与已完成更新数；不含节点原始样本。魔数错误、截断、尾增数据分别拒绝。重载后的模型可立即按交接时权重推理，`Handoff.session(nodes)` 或 `ReconstructionModel.step` 从已完成进度继续；在相同批次序列上的轨迹与未中断的连续校准逐系数一致（双精度工件往返不改变系数）。
 
 ## 支持范围
 

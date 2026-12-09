@@ -13,6 +13,7 @@ WORKFLOWS = {
     "reject": scenarios.reject,
     "artifact": scenarios.artifact,
     "network": scenarios.network,
+    "calibrate": scenarios.calibrate,
 }
 
 
